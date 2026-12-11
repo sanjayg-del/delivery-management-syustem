@@ -1,13 +1,14 @@
 # 🚚 QuickDrop – Delivery Management System
 
-**Stack:** HTML + CSS + JS (frontend) · Flask (backend) · MySQL (database)
+**Stack:** HTML + CSS + JS (frontend) · Flask (backend) · PostgreSQL – Supabase (database) · Vercel (hosting)
 
 ## Folder structure
 ```
 delivery_system/
 ├── app.py              # Flask routes (backend logic)
-├── setup_db.py         # Password setup (idha mudhalla run pannunga)
-├── config.py           # MySQL password inga podunga
+├── setup_db.py         # Supabase setup (idha mudhalla run pannunga)
+├── config.py           # Settings (.env / Vercel env vars la irundhu)
+├── .env.example        # .env eppadi irukanum nu sample
 ├── init_db.py          # Tables + default admin + 100 menu items
 ├── menu_data.py        # 100 items list (Breakfast / Lunch / Dinner)
 ├── seed_menu.py        # Menu-a 100 items vechu reset pannum
@@ -27,18 +28,17 @@ delivery_system/
     └── script.js
 ```
 
-## Run panradhu eppadi
-1. MySQL install pannirukanum (XAMPP / MySQL Workbench edhuvum ok).
-2. MySQL server odanum (XAMPP-na Control Panel la MySQL Start).
-3. Terminal la:
+## Run panradhu eppadi (local)
+1. Supabase project venum (keela **Supabase setup** paarunga).
+2. Terminal la:
    ```
    pip install -r requirements.txt
-   python setup_db.py     # MySQL password kekkum, check panni save pannum, DB ready pannum
+   python setup_db.py     # Supabase URL + password kekkum, check panni .env la save pannum, tables create pannum
    python app.py
    ```
-4. Browser la open: http://127.0.0.1:5000
+3. Browser la open: http://127.0.0.1:5000
 
-Already pazhaya menu irundha (10 items), 100 items ku maatha: `python seed_menu.py`
+Menu-a 100 items ku reset panna: `python seed_menu.py`
 
 **Default admin login:** phone `9999999999` · password `admin123`
 
@@ -68,31 +68,26 @@ Already pazhaya menu irundha (10 items), 100 items ku maatha: `python seed_menu.
 | `/api/track/<id>` | JS | Tracking JSON |
 | `/api/order` | JS | Order place (POST JSON) |
 
-## 🚀 Vercel la deploy panradhu
+## 🚀 Supabase + Vercel deploy
 
-Vercel la MySQL odadhu, adhanala cloud database venum. **TiDB Cloud Starter** free, MySQL maadhiriye work aagum.
+### 1. Supabase project
+1. https://supabase.com → **New project** → region: **Mumbai (ap-south-1)** → database password set pannunga (save pannikonga)
+2. Project open → mela **Connect** button → **Transaction pooler** section la URI copy pannunga:
+   `postgresql://postgres.xxxx:[YOUR-PASSWORD]@aws-0-ap-south-1.pooler.supabase.com:6543/postgres`
 
-### 1. TiDB Cloud database
-1. https://tidbcloud.com la sign up → **Create Cluster** → **Starter** (free) → region: Mumbai / Singapore
-2. Cluster open → **Connect** → **Generate Password** (oru vaati dhaan kaatum, save pannunga)
-3. Host, Port (4000), User (`xxxx.root`) note pannunga
+⚠️ **Direct connection** (`db.xxxx.supabase.co`) URL use panna koodadhu - adhu IPv6 mattum, Vercel la connect aagadhu.
 
-### 2. Cloud DB la tables + menu create
-Unga PC la:
+### 2. Tables + menu create (unga PC la)
 ```
 pip install -r requirements.txt
-python setup_db.py      ->  2 choose pannunga, TiDB details podunga
+python setup_db.py
 ```
-Kadaisila **7 environment variables** print aagum. Copy pannikonga.
+URL paste panni password kudunga. Kadaisila **DATABASE_URL** and **SECRET_KEY** print aagum.
 
-### 3. GitHub
-GitHub la pudhu repo create panni indha folder-a upload pannunga.
-`local_settings.py` upload panna koodadhu (`.gitignore` adha skip pannum).
+### 3. Vercel
+1. Vercel → Project → **Settings → Environment Variables** → `DATABASE_URL`, `SECRET_KEY` add pannunga
+2. **Deployments → ⋯ → Redeploy**
 
-### 4. Vercel
-1. https://vercel.com → **Add New → Project** → GitHub repo import
-2. **Environment Variables** la step 2 la vandha 7 values-um podunga
-3. **Deploy** → `https://unga-project.vercel.app` ready!
+GitHub la push panna Vercel thaana redeploy pannum.
 
-Code maathi GitHub la push panna Vercel thaana redeploy pannum.
-Env variable maathuna: Deployments → ⋯ → **Redeploy**.
+⚠️ `.env` file-a GitHub la upload panna koodadhu - adhula password irukku (`.gitignore` adha skip pannum).

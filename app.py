@@ -1,8 +1,9 @@
+import os
 from functools import wraps
 from flask import (Flask, render_template, request, redirect, url_for,
                    session, flash, jsonify, g)
 from werkzeug.security import generate_password_hash, check_password_hash
-import pymysql
+import psycopg
 import config
 from menu_data import CATEGORY_ORDER
 
@@ -13,7 +14,8 @@ app.secret_key = config.SECRET_KEY
 
 # Breakfast -> Lunch -> Dinner order la varanum, matha categories kadaisila
 _cats = ",".join(f"'{c}'" for c in CATEGORY_ORDER)
-MENU_ORDER = f"ORDER BY FIELD(category,{_cats})=0, FIELD(category,{_cats}), category, name"
+MENU_ORDER = f"ORDER BY array_position(ARRAY[{_cats}], category::text) NULLS LAST, category, name"
+TZ = config.TIMEZONE
 
 STATUSES = ["Pending", "Assigned", "Picked Up", "Out for Delivery", "Delivered"]
 
@@ -21,26 +23,55 @@ STATUSES = ["Pending", "Assigned", "Picked Up", "Out for Delivery", "Delivered"]
 # ---------- DB helpers ----------
 def get_db():
     if "db" not in g:
-        g.db = pymysql.connect(**config.connect_args(), autocommit=True,
-                               cursorclass=pymysql.cursors.DictCursor)
+        g.db = config.connect()
     return g.db
 
 
-@app.errorhandler(pymysql.err.OperationalError)
-def db_error(e):
-    # Periya traceback ku badhila simple message
-    if e.args and e.args[0] == 1045:
-        msg = "MySQL password thappu. Terminal la <b>python setup_db.py</b> run pannunga."
-    elif e.args and e.args[0] == 2003:
-        msg = "MySQL server odala. XAMPP / MySQL service start pannunga."
-    elif e.args and e.args[0] == 1049:
-        msg = "Database innum create aagala. <b>python setup_db.py</b> run pannunga."
-    else:
-        msg = f"Database error: {e}"
+def _error_page(msg, footer):
     return (f"<div style='font-family:sans-serif;max-width:560px;margin:60px auto;padding:24px;"
             f"border-radius:12px;background:#fdecea;color:#c0392b'><h2>⚠️ Database connect aagala</h2>"
-            f"<p style='margin-top:10px'>{msg}</p>"
-            f"<p style='margin-top:10px;color:#555'>Apram Flask-a Ctrl+C potu thirumba start pannunga.</p></div>", 500)
+            f"<p style='margin-top:10px;line-height:1.6'>{msg}</p>"
+            f"<p style='margin-top:10px;color:#555'>{footer}</p></div>", 500)
+
+
+def _footer():
+    if os.environ.get("VERCEL"):
+        return "Vercel la settings maathitu Deployments → ⋯ → <b>Redeploy</b> pannunga."
+    return "Apram Flask-a Ctrl+C potu thirumba start pannunga."
+
+
+@app.errorhandler(config.NotConfigured)
+def db_not_configured(e):
+    if os.environ.get("VERCEL"):
+        msg = ("Vercel la <b>DATABASE_URL</b> innum podala.<br>Vercel → Project → <b>Settings → "
+               "Environment Variables</b> la DATABASE_URL, SECRET_KEY podunga "
+               "(<b>python setup_db.py</b> adha print pannum).")
+    else:
+        msg = "Database settings illa. Terminal la <b>python setup_db.py</b> run pannunga."
+    return _error_page(msg, _footer())
+
+
+@app.errorhandler(psycopg.OperationalError)
+def db_error(e):
+    text = str(e).lower()
+    if "password authentication failed" in text:
+        msg = "Database password thappu. DATABASE_URL la irukura password-a check pannunga."
+    elif "tenant or user not found" in text:
+        msg = ("Supabase user name thappu. Pooler URL la user <b>postgres.xxxxxxxx</b> "
+               "maadhiri irukanum - Supabase → Connect → Transaction pooler la copy pannunga.")
+    elif any(s in text for s in ("network is unreachable", "could not translate host",
+                                  "failed to resolve host", "timeout", "timed out")):
+        msg = ("Database host reach aagala. Supabase <b>direct connection</b> (db.xxx.supabase.co) "
+               "Vercel la work aagadhu - <b>Transaction pooler</b> URL (port 6543) use pannunga.")
+    else:
+        msg = f"Database error: {e}"
+    return _error_page(msg, _footer())
+
+
+@app.errorhandler(psycopg.errors.UndefinedTable)
+def db_no_tables(e):
+    return _error_page("Database la tables innum create aagala. PC la <b>python setup_db.py</b> "
+                       "run pannunga.", _footer())
 
 
 @app.teardown_appcontext
@@ -58,9 +89,13 @@ def query(sql, args=(), one=False):
 
 
 def execute(sql, args=()):
+    """INSERT ... RETURNING id na pudhu id-a return pannum."""
     cur = get_db().cursor()
     cur.execute(sql, args)
-    return cur.lastrowid
+    if cur.description:
+        row = cur.fetchone()
+        return row and next(iter(row.values()))
+    return None
 
 
 # ---------- Auto assign ----------
@@ -71,12 +106,10 @@ def auto_assign():
     Free boy illana order 'Pending' la ye irukum - yaaraavadhu deliver
     panni mudichadhum thaana avanuku pogum."""
     assigned = []
-    # Rendu request ore time la vandha ore boy ku rendu order poga koodadhu
-    try:
-        query("SELECT GET_LOCK('auto_assign', 5)")
-    except pymysql.err.MySQLError:
-        pass  # Lock support illadha DB-na lock illama continue
-    try:
+    # Rendu request ore time la vandha ore boy ku rendu order poga koodadhu:
+    # transaction lock - transaction mudinjadhum thaana release aagum
+    with get_db().transaction():
+        query("SELECT pg_advisory_xact_lock(4242)")
         while True:
             order = query("""SELECT id FROM orders WHERE status='Pending'
                              ORDER BY id LIMIT 1""", one=True)
@@ -87,18 +120,13 @@ def auto_assign():
                     SELECT 1 FROM orders o
                     WHERE o.assigned_to=u.id AND o.status<>'Delivered')
                 ORDER BY (SELECT MAX(o2.updated_at) FROM orders o2
-                          WHERE o2.assigned_to=u.id), u.id
+                          WHERE o2.assigned_to=u.id) NULLS FIRST, u.id
                 LIMIT 1""", one=True)
             if not boy:
                 break
             execute("""UPDATE orders SET assigned_to=%s, status='Assigned'
                        WHERE id=%s AND status='Pending'""", (boy["id"], order["id"]))
             assigned.append((order["id"], boy["name"]))
-    finally:
-        try:
-            query("SELECT RELEASE_LOCK('auto_assign')")
-        except pymysql.err.MySQLError:
-            pass
     return assigned
 
 
@@ -164,13 +192,15 @@ def admin_dashboard():
 
     stats = query("""SELECT
         COUNT(*) AS total,
-        SUM(status='Delivered') AS delivered,
-        SUM(status<>'Delivered') AS pending,
-        COALESCE(SUM(CASE WHEN payment_received THEN amount END),0) AS collected
-        FROM orders WHERE DATE(created_at)=CURDATE()""", one=True)
+        COUNT(*) FILTER (WHERE status='Delivered') AS delivered,
+        COUNT(*) FILTER (WHERE status<>'Delivered') AS pending,
+        COALESCE(SUM(amount) FILTER (WHERE payment_received), 0) AS collected
+        FROM orders
+        WHERE (created_at AT TIME ZONE %s)::date = (now() AT TIME ZONE %s)::date""",
+        (TZ, TZ), one=True)
 
     boys = query("""SELECT u.id, u.name, u.phone,
-        SUM(o.status IS NOT NULL AND o.status<>'Delivered') AS active
+        COUNT(o.id) FILTER (WHERE o.status<>'Delivered') AS active
         FROM users u LEFT JOIN orders o ON o.assigned_to=u.id
         WHERE u.role='delivery' GROUP BY u.id ORDER BY u.name""")
 
@@ -185,7 +215,7 @@ def add_order():
         f = request.form
         oid = execute(
             """INSERT INTO orders (customer_name, address, phone, items, amount)
-               VALUES (%s,%s,%s,%s,%s)""",
+               VALUES (%s,%s,%s,%s,%s) RETURNING id""",
             (f["customer_name"], f["address"], f["phone"], f["items"], f["amount"]),
         )
         flash(f"Order #{oid} created! Customer ku indha ID kudunga track panna.", "success")
@@ -276,7 +306,7 @@ def update_status(order_id):
         return redirect(url_for("delivery_dashboard"))
 
     new_status = request.form.get("status")
-    paid = 1 if request.form.get("payment_received") else 0
+    paid = bool(request.form.get("payment_received"))
 
     # Status munnadi mattum dhaan pogum, pinnadi poga koodadhu
     if new_status in STATUSES and STATUSES.index(new_status) >= STATUSES.index(order["status"]):
@@ -329,9 +359,8 @@ def api_place_order():
         return jsonify({"error": "Cart empty-ah irukku"}), 400
 
     # Price DB la irundhu dhaan edukurom (browser anupura price-a nambakoodadhu)
-    marks = ",".join(["%s"] * len(qty_map))
-    rows = query(f"SELECT id, name, price FROM menu_items WHERE available AND id IN ({marks})",
-                 tuple(qty_map))
+    rows = query("SELECT id, name, price FROM menu_items WHERE available AND id = ANY(%s)",
+                 (list(qty_map),))
     if len(rows) != len(qty_map):
         return jsonify({"error": "Sila items ippo available illa. Page refresh pannunga"}), 400
 
@@ -339,7 +368,8 @@ def api_place_order():
     total = sum(r["price"] * qty_map[r["id"]] for r in rows)
 
     oid = execute("""INSERT INTO orders (customer_name, address, phone, items, amount)
-                     VALUES (%s,%s,%s,%s,%s)""", (name, address, phone, items_text, total))
+                     VALUES (%s,%s,%s,%s,%s) RETURNING id""",
+                  (name, address, phone, items_text, total))
     auto_assign()
     return jsonify({"order_id": oid, "amount": float(total)})
 
@@ -352,10 +382,11 @@ def track():
 
 @app.route("/api/track/<int:order_id>")
 def api_track(order_id):
-    o = query("""SELECT o.id, o.customer_name, o.status, o.amount, o.updated_at,
+    o = query("""SELECT o.id, o.customer_name, o.status, o.amount,
+                 o.updated_at AT TIME ZONE %s AS updated_at,
                  u.name AS boy_name, u.phone AS boy_phone
                  FROM orders o LEFT JOIN users u ON o.assigned_to=u.id
-                 WHERE o.id=%s""", (order_id,), one=True)
+                 WHERE o.id=%s""", (TZ, order_id), one=True)
     if not o:
         return jsonify({"error": "Order not found"}), 404
     o["amount"] = float(o["amount"])
