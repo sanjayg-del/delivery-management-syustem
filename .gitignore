@@ -1,2 +1,8 @@
+# Password irukura file - GitHub ku pogaadhu
+local_settings.py
 __pycache__/
 *.pyc
+.venv/
+venv/
+.vercel
+.env

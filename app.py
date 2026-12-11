@@ -6,7 +6,9 @@ import pymysql
 import config
 from menu_data import CATEGORY_ORDER
 
-app = Flask(__name__)
+# Static files public/static la - Vercel adha CDN la serve pannum,
+# local la Flask serve pannum. Rendu edathula-um URL /static/... dhaan.
+app = Flask(__name__, static_folder="public/static", static_url_path="/static")
 app.secret_key = config.SECRET_KEY
 
 # Breakfast -> Lunch -> Dinner order la varanum, matha categories kadaisila
@@ -19,12 +21,26 @@ STATUSES = ["Pending", "Assigned", "Picked Up", "Out for Delivery", "Delivered"]
 # ---------- DB helpers ----------
 def get_db():
     if "db" not in g:
-        g.db = pymysql.connect(
-            host=config.DB_HOST, user=config.DB_USER, password=config.DB_PASSWORD,
-            database=config.DB_NAME, cursorclass=pymysql.cursors.DictCursor,
-            autocommit=True,
-        )
+        g.db = pymysql.connect(**config.connect_args(), autocommit=True,
+                               cursorclass=pymysql.cursors.DictCursor)
     return g.db
+
+
+@app.errorhandler(pymysql.err.OperationalError)
+def db_error(e):
+    # Periya traceback ku badhila simple message
+    if e.args and e.args[0] == 1045:
+        msg = "MySQL password thappu. Terminal la <b>python setup_db.py</b> run pannunga."
+    elif e.args and e.args[0] == 2003:
+        msg = "MySQL server odala. XAMPP / MySQL service start pannunga."
+    elif e.args and e.args[0] == 1049:
+        msg = "Database innum create aagala. <b>python setup_db.py</b> run pannunga."
+    else:
+        msg = f"Database error: {e}"
+    return (f"<div style='font-family:sans-serif;max-width:560px;margin:60px auto;padding:24px;"
+            f"border-radius:12px;background:#fdecea;color:#c0392b'><h2>⚠️ Database connect aagala</h2>"
+            f"<p style='margin-top:10px'>{msg}</p>"
+            f"<p style='margin-top:10px;color:#555'>Apram Flask-a Ctrl+C potu thirumba start pannunga.</p></div>", 500)
 
 
 @app.teardown_appcontext
@@ -56,7 +72,10 @@ def auto_assign():
     panni mudichadhum thaana avanuku pogum."""
     assigned = []
     # Rendu request ore time la vandha ore boy ku rendu order poga koodadhu
-    query("SELECT GET_LOCK('auto_assign', 5)")
+    try:
+        query("SELECT GET_LOCK('auto_assign', 5)")
+    except pymysql.err.MySQLError:
+        pass  # Lock support illadha DB-na lock illama continue
     try:
         while True:
             order = query("""SELECT id FROM orders WHERE status='Pending'
@@ -76,7 +95,10 @@ def auto_assign():
                        WHERE id=%s AND status='Pending'""", (boy["id"], order["id"]))
             assigned.append((order["id"], boy["name"]))
     finally:
-        query("SELECT RELEASE_LOCK('auto_assign')")
+        try:
+            query("SELECT RELEASE_LOCK('auto_assign')")
+        except pymysql.err.MySQLError:
+            pass
     return assigned
 
 

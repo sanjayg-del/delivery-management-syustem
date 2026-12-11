@@ -1,5 +1,5 @@
 -- Delivery Management System - Database
-CREATE DATABASE IF NOT EXISTS delivery_db;
+CREATE DATABASE IF NOT EXISTS delivery_db DEFAULT CHARACTER SET utf8mb4;
 USE delivery_db;
 
 CREATE TABLE IF NOT EXISTS users (

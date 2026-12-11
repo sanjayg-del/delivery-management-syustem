@@ -2,13 +2,15 @@
 Tables create pannum + default admin create pannum."""
 import pymysql
 from werkzeug.security import generate_password_hash
+import os
 import config
 
-conn = pymysql.connect(host=config.DB_HOST, user=config.DB_USER,
-                       password=config.DB_PASSWORD, autocommit=True)
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+conn = pymysql.connect(**config.connect_args(with_db=False), autocommit=True)
 cur = conn.cursor()
 
-with open("schema.sql") as f:
+with open(os.path.join(HERE, "schema.sql"), encoding="utf-8") as f:
     for stmt in f.read().split(";"):
         lines = [l for l in stmt.splitlines() if not l.strip().startswith("--")]
         sql = "\n".join(lines).strip()
