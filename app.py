@@ -2,7 +2,8 @@ from functools import wraps
 from flask import (Flask, render_template, request, redirect, url_for,
                    session, flash, jsonify, g)
 from werkzeug.security import generate_password_hash, check_password_hash
-import pymysql
+import psycopg
+from psycopg.rows import dict_row
 import config
 from menu_data import CATEGORY_ORDER
 
@@ -12,8 +13,8 @@ app = Flask(__name__, static_folder="public/static", static_url_path="/static")
 app.secret_key = config.SECRET_KEY
 
 # Breakfast -> Lunch -> Dinner order la varanum, matha categories kadaisila
-_cats = ",".join(f"'{c}'" for c in CATEGORY_ORDER)
-MENU_ORDER = f"ORDER BY FIELD(category,{_cats})=0, FIELD(category,{_cats}), category, name"
+_cats = " ".join(f"WHEN '{c}' THEN {i}" for i, c in enumerate(CATEGORY_ORDER))
+MENU_ORDER = f"ORDER BY CASE category {_cats} ELSE {len(CATEGORY_ORDER)} END, category, name"
 
 STATUSES = ["Pending", "Assigned", "Picked Up", "Out for Delivery", "Delivered"]
 
@@ -21,22 +22,15 @@ STATUSES = ["Pending", "Assigned", "Picked Up", "Out for Delivery", "Delivered"]
 # ---------- DB helpers ----------
 def get_db():
     if "db" not in g:
-        g.db = pymysql.connect(**config.connect_args(), autocommit=True,
-                               cursorclass=pymysql.cursors.DictCursor)
+        g.db = psycopg.connect(config.DATABASE_URL, autocommit=True, row_factory=dict_row, sslmode="require")
     return g.db
 
 
-@app.errorhandler(pymysql.err.OperationalError)
+@app.errorhandler(psycopg.Error)
 def db_error(e):
     # Periya traceback ku badhila simple message
-    if e.args and e.args[0] == 1045:
-        msg = "MySQL password thappu. Terminal la <b>python setup_db.py</b> run pannunga."
-    elif e.args and e.args[0] == 2003:
-        msg = "MySQL server odala. XAMPP / MySQL service start pannunga."
-    elif e.args and e.args[0] == 1049:
-        msg = "Database innum create aagala. <b>python setup_db.py</b> run pannunga."
-    else:
-        msg = f"Database error: {e}"
+    msg = "Supabase PostgreSQL connection/query error. Check DATABASE_URL and Supabase status."
+    app.logger.exception("Database operation failed")
     return (f"<div style='font-family:sans-serif;max-width:560px;margin:60px auto;padding:24px;"
             f"border-radius:12px;background:#fdecea;color:#c0392b'><h2>⚠️ Database connect aagala</h2>"
             f"<p style='margin-top:10px'>{msg}</p>"
@@ -59,8 +53,12 @@ def query(sql, args=(), one=False):
 
 def execute(sql, args=()):
     cur = get_db().cursor()
+    if sql.lstrip().upper().startswith("INSERT INTO"):
+        cur.execute(sql.rstrip().rstrip(";") + " RETURNING id", args)
+        row = cur.fetchone()
+        return row["id"] if row else None
     cur.execute(sql, args)
-    return cur.lastrowid
+    return cur.rowcount
 
 
 # ---------- Auto assign ----------
@@ -72,10 +70,7 @@ def auto_assign():
     panni mudichadhum thaana avanuku pogum."""
     assigned = []
     # Rendu request ore time la vandha ore boy ku rendu order poga koodadhu
-    try:
-        query("SELECT GET_LOCK('auto_assign', 5)")
-    except pymysql.err.MySQLError:
-        pass  # Lock support illadha DB-na lock illama continue
+    query("SELECT pg_advisory_lock(814202612)")
     try:
         while True:
             order = query("""SELECT id FROM orders WHERE status='Pending'
@@ -95,10 +90,7 @@ def auto_assign():
                        WHERE id=%s AND status='Pending'""", (boy["id"], order["id"]))
             assigned.append((order["id"], boy["name"]))
     finally:
-        try:
-            query("SELECT RELEASE_LOCK('auto_assign')")
-        except pymysql.err.MySQLError:
-            pass
+        query("SELECT pg_advisory_unlock(814202612)")
     return assigned
 
 
@@ -162,15 +154,14 @@ def admin_dashboard():
         args = (status_filter,)
     orders = query(sql + " ORDER BY o.id DESC", args)
 
-    stats = query("""SELECT
-        COUNT(*) AS total,
-        SUM(status='Delivered') AS delivered,
-        SUM(status<>'Delivered') AS pending,
-        COALESCE(SUM(CASE WHEN payment_received THEN amount END),0) AS collected
-        FROM orders WHERE DATE(created_at)=CURDATE()""", one=True)
+    stats = query("""SELECT COUNT(*) AS total,
+        COUNT(*) FILTER (WHERE status='Delivered') AS delivered,
+        COUNT(*) FILTER (WHERE status<>'Delivered') AS pending,
+        COALESCE(SUM(amount) FILTER (WHERE payment_received),0) AS collected
+        FROM orders WHERE created_at::date=CURRENT_DATE""", one=True)
 
     boys = query("""SELECT u.id, u.name, u.phone,
-        SUM(o.status IS NOT NULL AND o.status<>'Delivered') AS active
+        COUNT(o.id) FILTER (WHERE o.status<>'Delivered') AS active
         FROM users u LEFT JOIN orders o ON o.assigned_to=u.id
         WHERE u.role='delivery' GROUP BY u.id ORDER BY u.name""")
 
@@ -295,7 +286,7 @@ def update_status(order_id):
 # ---------- Customer: Menu + Order ----------
 @app.route("/order")
 def order_page():
-    items = query(f"SELECT * FROM menu_items WHERE available {MENU_ORDER}")
+    items = query(f"SELECT * FROM menu_items WHERE available = TRUE {MENU_ORDER}")
     menu = {}
     for it in items:
         it["price"] = float(it["price"])
