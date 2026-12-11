@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Menu{% endblock %}
+{% block content %}
+<div class="menu-layout">
+  <!-- Menu -->
+  <section>
+    <h2>🍽️ Our Menu</h2>
+    {% if menu %}
+      <div class="cat-tabs">
+        {% for cat in menu %}<a href="#cat-{{ loop.index }}" class="cat-tab">{{ cat }}</a>{% endfor %}
+      </div>
+      {% for cat, items in menu.items() %}
+        <h3 id="cat-{{ loop.index }}" class="cat-title">{{ cat }}</h3>
+        <div class="menu-grid">
+          {% for it in items %}
+            <div class="card menu-item" data-id="{{ it.id }}" data-name="{{ it.name }}" data-price="{{ it.price }}">
+              <div class="menu-emoji">{{ it.emoji }}</div>
+              <div class="menu-info">
+                <b>{{ it.name }}</b>
+                <span class="price">₹{{ '%.0f'|format(it.price) }}</span>
+              </div>
+              <div class="qty-ctrl">
+                <button type="button" class="btn btn-sm add-btn">ADD</button>
+                <div class="stepper hidden">
+                  <button type="button" class="minus">−</button>
+                  <span class="qty">0</span>
+                  <button type="button" class="plus">+</button>
+                </div>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% endfor %}
+    {% else %}
+      <p class="muted">Menu ippo empty-ah irukku. Konja neram kazhichu try pannunga.</p>
+    {% endif %}
+  </section>
+
+  <!-- Cart -->
+  <aside class="card cart" id="cart">
+    <h3>🛒 Your Cart</h3>
+    <ul id="cartList" class="cart-list"><li class="muted">Cart empty-ah irukku</li></ul>
+    <div class="cart-total">Total <b id="cartTotal">₹0</b></div>
+
+    <form id="checkoutForm">
+      <input type="text" name="customer_name" placeholder="Your Name" required>
+      <input type="tel" name="phone" placeholder="Phone (10 digits)" pattern="[0-9]{10}" required>
+      <textarea name="address" rows="2" placeholder="Delivery Address" required></textarea>
+      <p class="muted small">💵 Cash on Delivery</p>
+      <button class="btn btn-block" id="placeBtn" disabled>Place Order</button>
+    </form>
+    <p id="orderError" class="flash flash-error hidden"></p>
+  </aside>
+</div>
+
+<!-- Mobile la keela floating cart bar -->
+<a href="#cart" class="cart-bar hidden" id="cartBar">
+  <span id="cartBarCount">0 items</span><b id="cartBarTotal">₹0</b><span>View Cart →</span>
+</a>
+{% endblock %}

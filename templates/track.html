@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Track Order{% endblock %}
+{% block content %}
+<div class="card track-box">
+  <h2>📦 Track Your Order</h2>
+  <form id="trackForm" class="row-gap">
+    <input type="number" id="orderId" placeholder="Order ID podunga (eg: 12)" min="1" required>
+    <button class="btn">Track</button>
+  </form>
+
+  <div id="trackResult" class="hidden">
+    <h3 id="tTitle"></h3>
+    <ul class="timeline" id="timeline"></ul>
+    <div id="tInfo" class="muted"></div>
+  </div>
+  <p id="trackError" class="flash flash-error hidden"></p>
+</div>
+{% endblock %}

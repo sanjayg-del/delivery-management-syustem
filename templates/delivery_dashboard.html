@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}My Deliveries{% endblock %}
+{% block content %}
+<h2>My Deliveries</h2>
+
+<div class="order-cards">
+{% for o in orders %}
+  <div class="card order-card {% if o.status == 'Delivered' %}done{% endif %}">
+    <div class="page-head">
+      <h3>Order #{{ o.id }}</h3>
+      <span class="badge badge-{{ o.status|replace(' ', '-')|lower }}">{{ o.status }}</span>
+    </div>
+    <p><b>{{ o.customer_name }}</b></p>
+    <p>📍 {{ o.address }}</p>
+    <p>📞 <a href="tel:{{ o.phone }}">{{ o.phone }}</a></p>
+    <p>🛍️ {{ o.items }}</p>
+    <p>💰 <b>₹{{ '%.0f'|format(o.amount) }}</b>
+      {% if o.payment_received %}<span class="paid">✔ Paid</span>{% endif %}</p>
+
+    {% if o.status != 'Delivered' %}
+    <form method="POST" action="{{ url_for('update_status', order_id=o.id) }}" class="status-form">
+      <select name="status">
+        {% for s in ['Picked Up', 'Out for Delivery', 'Delivered'] %}
+          <option value="{{ s }}" {% if s == o.status %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+      <label class="check">
+        <input type="checkbox" name="payment_received" {% if o.payment_received %}checked{% endif %}>
+        Payment received (COD)
+      </label>
+      <button class="btn btn-block">Update</button>
+    </form>
+    {% endif %}
+  </div>
+{% else %}
+  <p class="muted">Ungaluku ippo orders edhuvum assign aagala 😴</p>
+{% endfor %}
+</div>
+{% endblock %}

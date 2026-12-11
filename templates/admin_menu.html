@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Manage Menu{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h2>Manage Menu</h2>
+  <a href="{{ url_for('admin_dashboard') }}" class="btn btn-outline">← Dashboard</a>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>Item</th><th>Category</th><th>Price</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+      {% for it in items %}
+        <tr {% if not it.available %}class="dim"{% endif %}>
+          <td class="menu-emoji-sm">{{ it.emoji }}</td>
+          <td><b>{{ it.name }}</b></td>
+          <td>{{ it.category }}</td>
+          <td>₹{{ '%.0f'|format(it.price) }}</td>
+          <td>
+            <form method="POST" action="{{ url_for('toggle_menu_item', item_id=it.id) }}">
+              <button class="badge {{ 'badge-delivered' if it.available else 'badge-pending' }} badge-btn"
+                      title="Click panna change aagum">
+                {{ 'Available' if it.available else 'Out of stock' }}
+              </button>
+            </form>
+          </td>
+          <td>
+            <form method="POST" action="{{ url_for('delete_menu_item', item_id=it.id) }}"
+                  onsubmit="return confirm('{{ it.name }} delete pannava?')">
+              <button class="icon-btn" title="Delete">🗑️</button>
+            </form>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="center muted">Menu items illa</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <aside class="card">
+    <h3>Add Item</h3>
+    <form method="POST" action="{{ url_for('add_menu_item') }}">
+      <input type="text" name="name" placeholder="Item name" required>
+      <input type="text" name="category" placeholder="Category (eg: Biryani)" list="cats" required>
+      <datalist id="cats">
+        {% for c in items|map(attribute='category')|unique %}<option value="{{ c }}">{% endfor %}
+      </datalist>
+      <input type="number" name="price" placeholder="Price ₹" min="1" step="0.01" required>
+      <input type="text" name="emoji" placeholder="Emoji (optional) 🍕" maxlength="4">
+      <button class="btn btn-block">Add to Menu</button>
+    </form>
+  </aside>
+</div>
+{% endblock %}

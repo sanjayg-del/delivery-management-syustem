@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h2>Admin Dashboard</h2>
+  <div class="row-gap">
+    <a href="{{ url_for('admin_menu') }}" class="btn btn-outline">🍽️ Manage Menu</a>
+    <a href="{{ url_for('add_order') }}" class="btn">➕ New Order</a>
+  </div>
+</div>
+
+<!-- Today's stats -->
+<div class="stats">
+  <div class="stat"><span>Today's Orders</span><b>{{ stats.total or 0 }}</b></div>
+  <div class="stat green"><span>Delivered</span><b>{{ stats.delivered or 0 }}</b></div>
+  <div class="stat orange"><span>Pending</span><b>{{ stats.pending or 0 }}</b></div>
+  <div class="stat blue"><span>Cash Collected</span><b>₹{{ '%.0f'|format(stats.collected or 0) }}</b></div>
+</div>
+
+<div class="grid-2">
+  <!-- Orders -->
+  <section class="card">
+    <div class="page-head">
+      <h3>Orders</h3>
+      <form method="GET">
+        <select name="status" onchange="this.form.submit()">
+          <option value="">All Status</option>
+          {% for s in statuses %}
+            <option value="{{ s }}" {% if s == status_filter %}selected{% endif %}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </form>
+    </div>
+    <input type="text" id="search" class="search" placeholder="🔍 Search name / phone / order id...">
+
+    <div class="table-wrap">
+    <table id="ordersTable">
+      <thead>
+        <tr><th>#</th><th>Customer</th><th>Amount</th><th>Status</th><th>Delivery Boy</th></tr>
+      </thead>
+      <tbody>
+      {% for o in orders %}
+        <tr>
+          <td>{{ o.id }}</td>
+          <td>
+            <b>{{ o.customer_name }}</b><br>
+            <small class="muted">{{ o.phone }} · {{ o.address }}</small><br>
+            <small>{{ o.items }}</small>
+          </td>
+          <td>₹{{ '%.0f'|format(o.amount) }}
+            {% if o.payment_received %}<br><small class="paid">✔ Paid</small>{% endif %}</td>
+          <td><span class="badge badge-{{ o.status|replace(' ', '-')|lower }}">{{ o.status }}</span></td>
+          <td>
+            {% if o.status in ['Pending', 'Assigned'] %}
+              <form method="POST" action="{{ url_for('assign_order', order_id=o.id) }}" class="assign-form">
+                <select name="boy_id" required>
+                  <option value="">-- Select --</option>
+                  {% for b in boys %}
+                    <option value="{{ b.id }}" {% if b.id == o.assigned_to %}selected{% endif %}>
+                      {{ b.name }} ({{ b.active|int }} active)
+                    </option>
+                  {% endfor %}
+                </select>
+                <button class="btn btn-sm">{{ 'Re-assign' if o.assigned_to else 'Assign' }}</button>
+              </form>
+            {% else %}
+              {{ o.boy_name or '-' }}
+            {% endif %}
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="center muted">Orders illa</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <!-- Delivery boys -->
+  <aside class="card">
+    <h3>Delivery Boys</h3>
+    <ul class="boy-list">
+      {% for b in boys %}
+        <li>
+          <div><b>{{ b.name }}</b><br><small class="muted">{{ b.phone }}</small></div>
+          {% if b.active|int == 0 %}
+            <span class="badge badge-delivered">Free</span>
+          {% else %}
+            <span class="badge badge-out-for-delivery">{{ b.active|int }} busy</span>
+          {% endif %}
+        </li>
+      {% else %}
+        <li class="muted">Innum yaarum add pannala</li>
+      {% endfor %}
+    </ul>
+
+    <h4>Add Delivery Boy</h4>
+    <form method="POST" action="{{ url_for('add_boy') }}">
+      <input type="text" name="name" placeholder="Name" required>
+      <input type="tel" name="phone" placeholder="Phone" pattern="[0-9]{10}" required>
+      <input type="password" name="password" placeholder="Password" minlength="4" required>
+      <button class="btn btn-block">Add</button>
+    </form>
+  </aside>
+</div>
+{% endblock %}
